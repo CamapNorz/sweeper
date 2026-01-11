@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>極簡踩地雷 - 手機電腦通用版</title>
+    <style>
+        :root {
+            --bg-color: #f0f0f0;
+            --cell-size: 35px;
+            --cell-bg: #bdbdbd;
+            --cell-opened: #e0e0e0;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: var(--bg-color);
+            margin: 0;
+            touch-action: manipulation;
+            user-select: none;
+        }
+
+        h2 { margin: 15px 0 5px; color: #333; }
+
+        .stats {
+            margin-bottom: 10px;
+            font-weight: bold;
+            color: #555;
+        }
+
+        #grid {
+            display: grid;
+            gap: 2px;
+            background-color: #7b7b7b;
+            border: 3px solid #7b7b7b;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+        }
+
+        .cell {
+            width: var(--cell-size);
+            height: var(--cell-size);
+            background-color: var(--cell-bg);
+            border: 3px outset #eee;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            cursor: pointer;
+            box-sizing: border-box;
+        }
+
+        .cell.opened {
+            background-color: var(--cell-opened);
+            border: 1px solid #999;
+        }
+
+        .cell.mine { background-color: #ff4d4d; }
+        .cell.flag::after { content: "🚩"; font-size: 14px; }
+
+        /* 數字顏色 */
+        .n1 { color: blue; }
+        .n2 { color: green; }
+        .n3 { color: red; }
+        .n4 { color: darkblue; }
+        .n5 { color: darkred; }
+
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 10px;
+        }
+
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+
+        button:active { transform: scale(0.95); }
+
+        @media (max-width: 500px) {
+            :root { --cell-size: 30px; }
+        }
+    </style>
+</head>
+<body>
+
+<h2>踩地雷</h2>
+<div class="stats">剩餘地雷: <span id="mine-count">0</span></div>
+
+<div id="grid"></div>
+
+<div class="controls">
+    <button onclick="initGame()">重新開始</button>
+</div>
+
+<script>
+    const ROWS = 10;
+    const COLS = 10;
+    const MINES = 12;
+    let grid = [];
+    let revealedCount = 0;
+    let gameOver = false;
+    let flags = 0;
+
+    const gridElement = document.getElementById('grid');
+    const mineDisplay = document.getElementById('mine-count');
+
+    // 初始化遊戲
+    function initGame() {
+        grid = [];
+        revealedCount = 0;
+        gameOver = false;
+        flags = 0;
+        gridElement.innerHTML = '';
+        gridElement.style.gridTemplateColumns = `repeat(${COLS}, var(--cell-size))`;
+        mineDisplay.innerText = MINES;
+
+        // 建立邏輯矩陣
+        for (let r = 0; r < ROWS; r++) {
+            grid[r] = [];
+            for (let c = 0; c < COLS; c++) {
+                const cellObj = {
+                    r, c,
+                    isMine: false,
+                    isOpened: false,
+                    isFlagged: false,
+                    neighborMines: 0,
+                    element: null
+                };
+
+                const el = document.createElement('div');
+                el.classList.add('cell');
+
+                // 手機長按邏輯
+                let timer;
+                el.addEventListener('touchstart', (e) => {
+                    if (gameOver) return;
+                    timer = setTimeout(() => {
+                        toggleFlag(cellObj);
+                        timer = null;
+                    }, 500);
+                });
+                el.addEventListener('touchend', (e) => {
+                    if (timer) {
+                        clearTimeout(timer);
+                        openCell(cellObj);
+                    }
+                    e.preventDefault();
+                });
+
+                // 電腦點擊邏輯
+                el.addEventListener('click', () => openCell(cellObj));
+                el.addEventListener('contextmenu', (e) => {
+                    e.preventDefault();
+                    toggleFlag(cellObj);
+                });
+
+                cellObj.element = el;
+                grid[r][c] = cellObj;
+                gridElement.appendChild(el);
+            }
+        }
+
+        // 隨機佈雷
+        let placedMines = 0;
+        while (placedMines < MINES) {
+            let r = Math.floor(Math.random() * ROWS);
+            let c = Math.floor(Math.random() * COLS);
+            if (!grid[r][c].isMine) {
+                grid[r][c].isMine = true;
+                placedMines++;
+            }
+        }
+
+        // 計算周圍地雷數
+        for (let r = 0; r < ROWS; r++) {
+            for (let c = 0; c < COLS; c++) {
+                if (grid[r][c].isMine) continue;
+                let count = 0;
+                for (let dr = -1; dr <= 1; dr++) {
+                    for (let dc = -1; dc <= 1; dc++) {
+                        let nr = r + dr, nc = c + dc;
+                        if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS && grid[nr][nc].isMine) {
+                            count++;
+                        }
+                    }
+                }
+                grid[r][c].neighborMines = count;
+            }
+        }
+    }
+
+    function toggleFlag(cell) {
+        if (cell.isOpened || gameOver) return;
+        cell.isFlagged = !cell.isFlagged;
+        cell.element.classList.toggle('flag');
+        flags += cell.isFlagged ? 1 : -1;
+        mineDisplay.innerText = MINES - flags;
+    }
+
+    function openCell(cell) {
+        if (cell.isOpened || cell.isFlagged || gameOver) return;
+
+        cell.isOpened = true;
+        cell.element.classList.add('opened');
+        cell.element.style.border = '1px solid #999';
+
+        if (cell.isMine) {
+            cell.element.classList.add('mine');
+            cell.element.innerText = '💣';
+            endGame(false);
+            return;
+        }
+
+        revealedCount++;
+        if (cell.neighborMines > 0) {
+            cell.element.innerText = cell.neighborMines;
+            cell.element.classList.add('n' + cell.neighborMines);
+        } else {
+            // 自動展開周圍
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    let nr = cell.r + dr, nc = cell.c + dc;
+                    if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+                        openCell(grid[nr][nc]);
+                    }
+                }
+            }
+        }
+
+        if (revealedCount === (ROWS * COLS) - MINES) {
+            endGame(true);
+        }
+    }
+
+    function endGame(isWin) {
+        gameOver = true;
+        if (isWin) {
+            alert('恭喜！你贏了！');
+        } else {
+            // 顯示所有地雷
+            grid.forEach(row => row.forEach(c => {
+                if (c.isMine) {
+                    c.element.classList.add('mine');
+                    c.element.innerText = '💣';
+                }
+            }));
+            alert('爆了！遊戲結束。');
+        }
+    }
+
+    initGame();
+</script>
+</body>
+</html>
